@@ -209,7 +209,7 @@ context: fork                   # isolated subagent for heavy research/analysis 
 paths: "src/**/*.ts"            # auto-activate only on matching files
 ---
 ```
-Use only fields you need. Content: numbered phases from research, failure handling from research, `` !`command` `` for live context injection.
+Use only fields you need. Content: numbered phases from research, failure handling from research, shell injection syntax for live context (e.g. current git branch, package.json contents).
 
 ### Rules (`.claude/rules/<topic>.md`)
 One anti-pattern or quality standard per file. Write as invariants: "Always X", "Never Y, because [reason from research]".
