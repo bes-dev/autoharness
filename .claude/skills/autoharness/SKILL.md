@@ -18,21 +18,9 @@ Every fact written into the harness (workflow steps, MCP server names, install c
 Before researching anything, understand what exists.
 
 1. **Parse the task and extract project references from `$ARGUMENTS`**:
-   - Domains, tech stack, task type, success criteria
+   - Domains, tech stack, success criteria
    - Any explicit paths to existing projects (e.g. "build client for ../my-backend", "port /path/to/project")
    - Relationship type: are we building something new, extending something existing, or working against an existing system?
-
-   **Classify the task type** — this determines mandatory harness components later:
-
-   | Task type | Signals | Mandatory components |
-   |-----------|---------|----------------------|
-   | **Porting / migration** | "port", "migrate", "rewrite", language A → language B | loop-skill, progress tracker, parity rules, mcpdoc |
-   | **Iterative build** | "build", "implement", multi-milestone project | loop-skill, build hook |
-   | **Client / integration** | "client for", "integrate with", "connect to" | mcpdoc for target API |
-   | **Refactor** | "refactor", "clean up", "extract" | build hook, parity rules |
-   | **Analysis only** | "analyze", "audit", "review" | read-only agents, no side-effect skills |
-
-   Note the task type explicitly — it's referenced in Phase 3.
 
 2. **Read referenced projects** — for each project path found (CWD and any paths from $ARGUMENTS):
 
@@ -67,7 +55,16 @@ For each identified domain/technology:
 - Look for "definition of done" criteria, quality checklists, standard phases
 - If a specific library/framework: read its official docs for patterns that are commonly misused
 
-Return: specific workflow steps sourced from docs, specific anti-patterns with citations, quality criteria with sources.
+Also answer these structural questions — they drive harness shape regardless of domain:
+
+1. **Unit of work**: Is there a natural repeating unit (one component, one endpoint, one table, one feature)? Or is this one monolithic task?
+2. **Feedback loops**: Does the workflow include steps that can fail and require fixing before proceeding (compile, test, lint, deploy check, schema validate)? What are those gates?
+3. **Sequential dependency**: Must units be done in a specific order (dependency graph, migration order, build phases)? How is that order determined?
+4. **Verification before advance**: Is there a defined "done" check before moving to the next unit? What does it test?
+5. **External documentation**: Are there external APIs, libraries, or protocols where the exact current version matters? Where is that documentation?
+6. **State tracking**: Do practitioners typically track progress across sessions (migration checklist, feature board, changelog)?
+
+Return: workflow steps with sources, anti-patterns with citations, quality criteria with sources, and explicit answers to the 6 structural questions above with evidence from what you found.
 
 ### Agent B — MCP Server Search
 Find MCP servers that exist and work for this task:
@@ -114,6 +111,24 @@ Generated: <date>
 ### Quality standards / definition of done
 [list from Agent A, with sources]
 
+## Structural Analysis
+Answer each question with evidence from research — not assumptions:
+
+- **Unit of work**: [what is it, or "none — monolithic task"]
+- **Feedback loops**: [what gates exist and can fail, or "none found"]
+- **Sequential dependency**: [how order is determined, or "none"]
+- **Verification gate**: [what "done" looks like before advancing, or "none"]
+- **External docs needed**: [libraries/APIs where version matters, or "none"]
+- **State tracking needed**: [yes/no — evidence from how practitioners do it]
+
+### Derived harness shape
+Based only on the answers above:
+- Loop skill needed? [yes/no — reason from structural analysis]
+- Progress tracker needed? [yes/no — reason]
+- Build/compile hook needed? [yes/no — what command]
+- mcpdoc needed? [yes/no — which libraries]
+- Parity/verification rules needed? [yes/no — what to verify]
+
 ## MCP Servers Found
 | Server | Package | Install | What it does | Status |
 |--------|---------|---------|--------------|--------|
@@ -158,14 +173,7 @@ CLAUDE.md          — <what it governs; sourced from: workflow phases found in 
 Gaps not covered by research: <list>
 ```
 
-**Mandatory components by task type** — include these regardless of what research returns:
-
-| Task type | Must have |
-|-----------|-----------|
-| Porting / migration | `<verb>-loop` skill, `migration-status.md` tracker, parity rules, mcpdoc for target stack, build hook |
-| Iterative build | `<verb>-loop` skill, build hook |
-| Client / integration | mcpdoc for target API |
-| Compiled target language | PostToolUse build hook (`cargo check`, `tsc --noEmit`, `go build`, etc.) |
+**Let the Derived harness shape section in `harness-research.md` dictate the blueprint** — not task name pattern matching. If structural analysis says "loop skill needed: yes", it goes in. If it says "no", it doesn't. The blueprint is the direct translation of that section into a file list.
 
 **Skill descriptions are the most important thing you'll write.**  
 Each description must be ≤250 chars, front-load the key use case, include natural-language keywords. Well-crafted descriptions improve auto-invocation accuracy from ~20% to ~90%.
