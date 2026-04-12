@@ -22,6 +22,18 @@ Before researching anything, understand what exists.
    - Any explicit paths to existing projects (e.g. "build client for ../my-backend", "port /path/to/project")
    - Relationship type: are we building something new, extending something existing, or working against an existing system?
 
+   **Classify the task type** — this determines mandatory harness components later:
+
+   | Task type | Signals | Mandatory components |
+   |-----------|---------|----------------------|
+   | **Porting / migration** | "port", "migrate", "rewrite", language A → language B | loop-skill, progress tracker, parity rules, mcpdoc |
+   | **Iterative build** | "build", "implement", multi-milestone project | loop-skill, build hook |
+   | **Client / integration** | "client for", "integrate with", "connect to" | mcpdoc for target API |
+   | **Refactor** | "refactor", "clean up", "extract" | build hook, parity rules |
+   | **Analysis only** | "analyze", "audit", "review" | read-only agents, no side-effect skills |
+
+   Note the task type explicitly — it's referenced in Phase 3.
+
 2. **Read referenced projects** — for each project path found (CWD and any paths from $ARGUMENTS):
 
    *Manifests & config* (what is it?):
@@ -63,6 +75,11 @@ Find MCP servers that exist and work for this task:
 - Search GitHub: `"mcp" "<technology>" "server"` — look for repos with recent activity
 - Fetch mcp.so and glama.ai/mcp to scan curated lists
 - For each candidate: verify the package exists on npm (check actual npm page), note weekly downloads, last publish date, README install command
+
+**Always search for mcpdoc sources** — mcpdoc is an MCP server that fetches live versioned documentation into Claude's context. It's different from doc-search MCPs: it pulls the actual current docs for specific library versions, preventing hallucinated APIs.
+- Search for `mcpdoc` on npm and GitHub — find its current package name and install command
+- For each library/framework in the task's target stack, check if mcpdoc supports it (it uses llms.txt — search `<library> llms.txt` to verify)
+- mcpdoc is especially critical for: porting tasks (target stack docs), API client tasks (API docs), any task where library version matters
 
 Return: table of verified MCP servers with exact package names, install commands copied from their READMEs, what each one actually does.
 
@@ -141,6 +158,15 @@ CLAUDE.md          — <what it governs; sourced from: workflow phases found in 
 Gaps not covered by research: <list>
 ```
 
+**Mandatory components by task type** — include these regardless of what research returns:
+
+| Task type | Must have |
+|-----------|-----------|
+| Porting / migration | `<verb>-loop` skill, `migration-status.md` tracker, parity rules, mcpdoc for target stack, build hook |
+| Iterative build | `<verb>-loop` skill, build hook |
+| Client / integration | mcpdoc for target API |
+| Compiled target language | PostToolUse build hook (`cargo check`, `tsc --noEmit`, `go build`, etc.) |
+
 **Skill descriptions are the most important thing you'll write.**  
 Each description must be ≤250 chars, front-load the key use case, include natural-language keywords. Well-crafted descriptions improve auto-invocation accuracy from ~20% to ~90%.
 
@@ -210,6 +236,60 @@ paths: "src/**/*.ts"            # auto-activate only on matching files
 ---
 ```
 Use only fields you need. Content: numbered phases from research, failure handling from research, shell injection syntax for live context (e.g. current git branch, package.json contents).
+
+### Loop skill pattern (mandatory for porting / migration / iterative build)
+
+The loop skill orchestrates the full cycle for one unit of work. Template:
+
+```markdown
+---
+name: <verb>-loop
+description: Run full <verb> cycle for one <unit>: analyze → implement → build → test → verify. Repeat until green. Use when porting/migrating a single component end-to-end.
+disable-model-invocation: true
+model: opus
+---
+
+Run the full cycle for: $ARGUMENTS
+
+## Pre-flight
+- Read migration-status.md — confirm $ARGUMENTS is not already complete
+- Read the source component to understand its contract
+
+## Cycle (repeat until all gates pass, max 5 iterations)
+
+### Step 1 — Implement
+Follow `.claude/skills/<implement-skill>/SKILL.md` for $ARGUMENTS
+
+### Step 2 — Build gate
+<build command> 2>&1
+If fails: fix errors, go back to Step 1. Count this as one iteration.
+
+### Step 3 — Test gate  
+<test command> 2>&1
+If fails: fix, go back to Step 2.
+
+### Step 4 — Verify
+Follow `.claude/skills/<verify-skill>/SKILL.md` for $ARGUMENTS
+If BLOCKED: fix the specific failure, go back to Step 2.
+If READY: continue.
+
+## Done
+Update migration-status.md: mark $ARGUMENTS complete.
+Report to user: what was ported, iteration count, any caveats.
+
+## If max iterations reached
+Stop. Report to user: what failed, what was tried, what needs manual attention.
+```
+
+Track progress in `migration-status.md` at project root:
+```markdown
+# Migration Status
+| Component | Status | Notes |
+|-----------|--------|-------|
+| ComponentA | ✅ done | |
+| ComponentB | 🔄 in progress | |
+| ComponentC | ⬜ todo | depends on B |
+```
 
 ### Rules (`.claude/rules/<topic>.md`)
 One anti-pattern or quality standard per file. Write as invariants: "Always X", "Never Y, because [reason from research]".
