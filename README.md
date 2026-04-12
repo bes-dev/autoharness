@@ -25,10 +25,20 @@ The key design principle: **everything in the harness comes from web research**,
 
 ## Installation
 
-Copy the skill to your global Claude Code skills directory:
+Copy the skill and its permissions to your global Claude Code config:
 
 ```bash
 cp -r .claude/skills/autoharness ~/.claude/skills/autoharness
+```
+
+Then add the required permissions to `~/.claude/settings.json` so the skill can search the web and spawn research agents without prompting on every request:
+
+```json
+{
+  "permissions": {
+    "allow": ["WebFetch", "WebSearch", "Agent", "Read", "Write", "Edit", "Glob", "Grep"]
+  }
+}
 ```
 
 The skill is now available as `/autoharness` in any Claude Code session.
