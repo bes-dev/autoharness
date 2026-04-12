@@ -189,13 +189,14 @@ For each component, **open `harness-research.md` first**, find the relevant sect
 Build in this order:
 
 1. **CLAUDE.md** — phases from Agent A's workflow findings; rules from Agent A's anti-patterns
-2. **.claude/settings.json** — permissions for the tools research showed are needed; MCP servers from Agent B's verified list
+2. **.claude/settings.json** — permissions for the tools research showed are needed; MCP servers from Agent B's verified list. **Check existing `.claude/` first** — if settings.local.json or other configs exist, read them and merge, don't create conflicts.
 3. **.mcp.json** — exact install commands from Agent B (copy-paste from research, don't reconstruct from memory)
-4. **Primary skill** — workflow steps from Agent A's canonical workflow; failure handling from Agent A's failure modes
-5. **Supporting skills** — sub-workflows identified in research
-6. **Rules** — one rule per anti-pattern or quality standard found in research
-7. **Agents** — only if Agent A found that this domain has standard verify-fix cycles (e.g., compilers, test suites, deployment pipelines)
-8. **Hooks** — only if Agent A found that immediate feedback is standard practice in this domain
+4. **Loop skill** — if "Loop skill needed: YES" in Derived harness shape, build this first before other skills; it orchestrates them. Use the loop skill template from Writing Standards below. The loop skill must reference the verify skill and use the exact build commands from ci-gates rule.
+5. **Primary skill** — workflow steps from Agent A's canonical workflow; failure handling from Agent A's failure modes
+6. **Supporting skills** — sub-workflows identified in research
+7. **Rules** — one rule per anti-pattern or quality standard found in research. **When a rule defines a command sequence (e.g. CI gates), the loop skill must use that same sequence verbatim — not reconstruct it independently.**
+8. **Agents** — only if Agent A found that this domain has standard verify-fix cycles (e.g., compilers, test suites, deployment pipelines)
+9. **Hooks** — if "Build/compile hook needed: YES" in Derived harness shape, this is **mandatory, not optional**. Create the PostToolUse hook in `.claude/settings.json`. Use the exact build command from the rules (not a reconstruction).
 
 ### Reflection check (after each component)
 
