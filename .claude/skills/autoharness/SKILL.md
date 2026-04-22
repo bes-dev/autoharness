@@ -1,235 +1,249 @@
 ---
 name: autoharness
-description: Build a complete Claude Code harness (CLAUDE.md, skills, rules, agents, MCP servers, settings) for any task from a description. Use when the user invokes /autoharness with a project or task description.
+description: Audit and tune the harness for a specific task. Researches what the task needs, checks existing harness against that, and patches gaps. Run before starting any non-trivial task.
 disable-model-invocation: true
 ---
 
 # Auto-Harness Builder
 
-Build a complete Claude Code harness in the current directory for: **$ARGUMENTS**
+Tune the harness for: **$ARGUMENTS**
 
-**GROUNDING RULE — read this before doing anything else:**
-Every fact written into the harness (workflow steps, MCP server names, install commands, best practices, anti-patterns, tool flags) must come from the research phases below. Do not use training knowledge to fill gaps — if you don't have a search result that supports a claim, run another search before writing. Training data is stale and often wrong about specific tools. The harness must reflect reality, not assumptions.
-
----
-
-## Phase 1: Ground Truth
-
-Before researching anything, understand what exists.
-
-1. **Parse the task and extract project references from `$ARGUMENTS`**:
-   - Domains, tech stack, success criteria
-   - Any explicit paths to existing projects (e.g. "build client for ../my-backend", "port /path/to/project")
-   - Relationship type: are we building something new, extending something existing, or working against an existing system?
-
-2. **Read referenced projects** — for each project path found (CWD and any paths from $ARGUMENTS):
-
-   *Manifests & config* (what is it?):
-   `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`, `pyproject.toml`, `README`
-
-   *API surface* (what does it expose?):
-   OpenAPI/Swagger specs (`openapi.yaml`, `swagger.json`, `api-spec.*`), proto files (`**/*.proto`),
-   GraphQL schemas (`**/*.graphql`, `schema.graphql`), route files (`routes.*`, `router.*`, `src/routes/**`, `src/api/**`, `src/handlers/**`)
-
-   *Data models* (what are the shapes?):
-   Schema files (`**/*.schema.*`, `prisma/schema.prisma`, `migrations/`), type definition files (`src/types/**`, `src/models/**`)
-
-   *Auth patterns*:
-   Auth middleware files, JWT/OAuth config, security headers
-
-   Read what exists — don't force-read files that aren't there. The goal is to understand what the referenced project actually does, so research queries can be specific (e.g. "TypeScript client for Rust Axum REST API with JWT auth" instead of "REST client").
-
-3. **List what's already in `.claude/`** in CWD — note existing CLAUDE.md, skills, rules. Merge, don't overwrite.
+**GROUNDING RULE — read before doing anything else:**
+Every structural decision, every harness component, every workflow step must be backed by a concrete finding from research or from reading project files. Do not use training knowledge to fill gaps — if a claim isn't supported by a search result or a file you've read, run another search before writing.
 
 ---
 
-## Phase 2: Deep Research
+## Phase 1: Task + Project Read
 
-Launch parallel Agent subagents. Each agent gets WebSearch + WebFetch. Each must return concrete findings — named tools, real URLs, actual commands — not summaries of what probably exists.
+1. **Parse the task** from `$ARGUMENTS`:
+   - Domains, tech stack, type of work (migration, feature build, API client, refactor, debug, etc.)
+   - Success criteria, definition of done
+   - Project paths referenced (CWD + any explicit paths in arguments)
 
-### Agent A — Domain Research
-For each identified domain/technology:
-- Search for canonical workflow documentation (official docs, authoritative guides)
-- Search for "common mistakes", "pitfalls", "anti-patterns" in this domain
-- Read actual source: official docs pages, not blog summaries
-- Look for "definition of done" criteria, quality checklists, standard phases
-- If a specific library/framework: read its official docs for patterns that are commonly misused
+2. **Read referenced projects** — for each project path:
 
-Also answer these structural questions — they drive harness shape regardless of domain:
+   *Manifests & config*: `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`, `pyproject.toml`, `README`
 
-1. **Unit of work**: Is there a natural repeating unit (one component, one endpoint, one table, one feature)? Or is this one monolithic task?
-2. **Feedback loops**: Does the workflow include steps that can fail and require fixing before proceeding (compile, test, lint, deploy check, schema validate)? What are those gates?
-3. **Sequential dependency**: Must units be done in a specific order (dependency graph, migration order, build phases)? How is that order determined?
-4. **Verification before advance**: Is there a defined "done" check before moving to the next unit? What does it test?
-5. **External documentation**: Are there external APIs, libraries, or protocols where the exact current version matters? Where is that documentation?
-6. **State tracking**: Do practitioners typically track progress across sessions (migration checklist, feature board, changelog)?
+   *API surface*: OpenAPI/Swagger specs, proto files (`**/*.proto`), GraphQL schemas,
+   route files (`src/routes/**`, `src/api/**`, `src/handlers/**`)
 
-Return: workflow steps with sources, anti-patterns with citations, quality criteria with sources, and explicit answers to the 6 structural questions above with evidence from what you found.
+   *Data models*: schema files (`prisma/schema.prisma`, `migrations/`),
+   type definitions (`src/types/**`, `src/models/**`)
 
-### Agent B — MCP Server Search
-Find MCP servers that exist and work for this task:
-- Search npm: `@modelcontextprotocol/<technology>`, `mcp-server-<technology>`, `@modelcontextprotocol/server-*`
-- Search GitHub: `"mcp" "<technology>" "server"` — look for repos with recent activity
-- Fetch mcp.so and glama.ai/mcp to scan curated lists
-- For each candidate: verify the package exists on npm (check actual npm page), note weekly downloads, last publish date, README install command
+   *Auth patterns*: auth middleware, JWT/OAuth config
 
-**Always search for mcpdoc sources** — mcpdoc is an MCP server that fetches live versioned documentation into Claude's context. It's different from doc-search MCPs: it pulls the actual current docs for specific library versions, preventing hallucinated APIs.
-- Search for `mcpdoc` on npm and GitHub — find its current package name and install command
-- For each library/framework in the task's target stack, check if mcpdoc supports it (it uses llms.txt — search `<library> llms.txt` to verify)
-- mcpdoc is especially critical for: porting tasks (target stack docs), API client tasks (API docs), any task where library version matters
+   Read what exists — don't force-read files that aren't there.
 
-Return: table of verified MCP servers with exact package names, install commands copied from their READMEs, what each one actually does.
-
-### Agent C — Harness Pattern Research
-Find existing Claude Code harnesses and skills for this domain:
-- Search GitHub: `".claude/skills" <technology>`, `"CLAUDE.md" <technology>`  
-- Search GitHub repos: karanb192/awesome-claude-skills, Mindrally/skills — look for relevant skills
-- Search for `site:github.com .claude/rules <technology>`
-- Fetch any found CLAUDE.md or SKILL.md files and read their actual content
-- Check Claude Code plugin marketplace for relevant plugins
-
-Return: actual file contents or direct quotes from real harnesses found, not paraphrases.
+3. **Read project wiki** — if `project-wiki.md` exists in CWD:
+   - **Reuse Map**: note existing implementations — don't propose building what's already there
+   - **Anti-Patterns**: don't propose approaches listed here for this project
+   - **Tips**: prefer confirmed patterns over researched alternatives
 
 ---
 
-## Phase 2.5: Consolidation
+## Phase 2: Structural Research
 
-After all three agents return, **before doing anything else**, synthesize their findings into a single research document. Write it to `harness-research.md` in the current directory.
+Launch a single focused agent. Its sole mandate: **answer the 6 structural questions with evidence from the web**. Not a broad domain survey — just enough to determine what harness shape this task requires.
 
-Structure of `harness-research.md`:
+**Agent S — Structural Analysis**
+
+For the task in `$ARGUMENTS`, find and answer each question. Each answer must include a source URL and a one-sentence quote or paraphrase of the evidence:
+
+| # | Question | Suggested search angle |
+|---|----------|------------------------|
+| 1 | Is there a natural repeating unit of work (component, endpoint, table, file)? | "how practitioners structure `<work type>` in `<domain>`" |
+| 2 | Are there steps that can fail and must be fixed before proceeding (compile, test, lint, schema validate)? | "`<tech stack>` build test validate workflow", "`<tech stack>` CI pipeline" |
+| 3 | Must units be done in a specific order (dependency graph, migration order, build phases)? | "`<work type>` ordering dependencies `<domain>`" |
+| 4 | Is there a defined "done" check before advancing to the next unit? | "`<work type>` definition of done `<domain>`", "acceptance criteria `<domain>`" |
+| 5 | Are there external libraries/APIs where the exact current version matters? | Read the project's lock files; check if key libraries have breaking-change histories |
+| 6 | Do practitioners track progress across sessions? | "`<work type>` progress tracking `<domain>`", "migration checklist `<domain>`" |
+
+Return format — one row per question:
+```
+Q1 — Unit of work: YES — "practitioners migrate one handler at a time to isolate failures" [url]
+Q2 — Feedback loops: YES — "tsc + jest run on every change; type errors surface before runtime" [url]
+Q3 — Sequential dependency: YES — "foreign keys require parent tables to exist first" [url]
+Q4 — Verification gate: YES — "parity check: same inputs must produce same outputs in both systems" [url]
+Q5 — External docs needed: YES — "pg driver v3 introduced breaking changes to connection pooling" [url]
+Q6 — State tracking: YES — "teams use a migration checklist to resume across sessions" [url]
+```
+
+No answer should be "probably" or "likely". If evidence is weak, say so and flag it for follow-up.
+
+---
+
+## Phase 3: Harness Audit
+
+Read every existing harness component:
+- `CLAUDE.md` in CWD
+- All files in `.claude/skills/`, `.claude/rules/`, `.claude/agents/`
+- `.claude/settings.json`, `.claude/settings.local.json`
+- `.mcp.json`
+
+Using Agent S's answers, map each structural requirement to a harness component:
+
+| Requirement | Needed | Evidence | Covered by | Status |
+|-------------|--------|----------|------------|--------|
+| Loop skill | YES | Q1: "one handler at a time" — [url] | .claude/skills/migrate-loop | ✅ covers TS→Go |
+| Progress tracker | YES | Q3: "FK ordering" — [url] | — | ❌ missing |
+| CI gates rule | YES | Q2: "tsc + jest" — [url] | .claude/rules/ci-gates.md | ⚠️ missing jest command |
+| mcpdoc (postgres) | YES | Q5: "pg v3 breaking changes" — [url] | — | ❌ missing |
+
+**Coverage rules — not "file exists", but "file handles this task":**
+- ✅ **covered** — read the actual file; confirm it handles THIS task's specific tech and the failure modes Agent S found
+- ⚠️ **partial** — exists, covers ≥60%, but missing specific coverage for this task
+- ❌ **missing** — no component exists for this requirement
+
+---
+
+## Phase 4: Gap Report
+
+Show the user:
+
+```
+Task: <one-line summary>
+
+Harness audit (backed by <N> research findings):
+  ✅ already covers: <list>
+  ⚠️  will extend:   <component — what's missing>
+  ❌ will create:    <list>
+
+<N> patches needed.
+```
+
+**If the gap table is entirely ✅:**
+```
+Harness is ready for: <task summary>
+  <component> → covers <requirement> [source]
+  ...
+Nothing to build.
+```
+Stop here.
+
+Get implicit confirmation — proceed unless the user objects within one reply.
+
+---
+
+## Phase 5: Targeted Deep Research
+
+Run only the agents needed for gaps. Skip agents with no relevant gaps.
+
+### Agent A — Domain deep research
+*Run if: ❌ or ⚠️ gaps exist for loop skill, verify skill, workflow rules, or hooks.*
+
+For each gap requiring implementation details:
+- Read official docs — not blog summaries
+- Search for exact commands, flags, tool invocations
+- Search "common mistakes", "pitfalls", "anti-patterns" with citations
+- Find "definition of done" criteria and quality checklists
+
+Return: workflow steps with sources, anti-patterns with citations, exact commands with sources.
+
+### Agent B — MCP server search
+*Run if: ❌ MCP or mcpdoc gaps exist.*
+
+- Search npm: `@modelcontextprotocol/<technology>`, `mcp-server-<technology>`
+- Search GitHub: `"mcp" "<technology>" "server"` — repos with recent activity
+- Fetch mcp.so and glama.ai/mcp for curated lists
+- For each candidate: verify on npm (weekly downloads, last publish date); copy install command from README verbatim
+
+**Always search for mcpdoc** — find current package name + install command; for each library in the task's stack, verify mcpdoc support by searching `<library> llms.txt`.
+
+Return: verified servers with exact package names and install commands.
+
+### Agent C — Harness pattern research
+*Run if: ❌ skill or agent gaps exist.*
+
+- Search GitHub: `".claude/skills" <technology>`, `"CLAUDE.md" <technology>`
+- Search repos: karanb192/awesome-claude-skills, Mindrally/skills
+- Fetch found SKILL.md files and read actual content
+
+Return: direct quotes / file contents with source URLs. No paraphrases.
+
+---
+
+## Phase 5.5: Research Consolidation
+
+Write all findings — from Agent S (Phase 2) and Agents A/B/C (Phase 5) — into `harness-research.md`:
+
 ```markdown
 # Harness Research: <task>
 Generated: <date>
 
-## Domain Findings
-### Canonical workflow steps
-[list from Agent A, with sources]
+## Structural Analysis (Agent S)
+| Question | Answer | Evidence | Source |
+[6 rows]
 
-### Known failure modes / anti-patterns  
-[list from Agent A, with sources]
+## Gap Table
+[copy from Phase 3]
 
-### Quality standards / definition of done
-[list from Agent A, with sources]
+## Domain Findings (Agent A)
+### Workflow steps [with sources]
+### Anti-patterns [with sources]
+### Quality standards / definition of done [with sources]
 
-## Structural Analysis
-Answer each question with evidence from research — not assumptions:
+## MCP Servers Found (Agent B)
+| Server | Package | Install | What it does | Verified |
+[verified only — exact install commands from READMEs]
 
-- **Unit of work**: [what is it, or "none — monolithic task"]
-- **Feedback loops**: [what gates exist and can fail, or "none found"]
-- **Sequential dependency**: [how order is determined, or "none"]
-- **Verification gate**: [what "done" looks like before advancing, or "none"]
-- **External docs needed**: [libraries/APIs where version matters, or "none"]
-- **State tracking needed**: [yes/no — evidence from how practitioners do it]
-
-### Derived harness shape
-Based only on the answers above:
-- Loop skill needed? [yes/no — reason from structural analysis]
-- Progress tracker needed? [yes/no — reason]
-- Build/compile hook needed? [yes/no — what command]
-- mcpdoc needed? [yes/no — which libraries]
-- Parity/verification rules needed? [yes/no — what to verify]
-
-## MCP Servers Found
-| Server | Package | Install | What it does | Status |
-|--------|---------|---------|--------------|--------|
-[from Agent B — only verified ones]
-
-## Existing Harness Patterns Found
-[direct quotes / file contents from Agent C]
-[URL of source for each]
+## Existing Harness Patterns Found (Agent C)
+[direct quotes / file contents with source URLs]
 
 ## Research Gaps
-- [What we searched for but didn't find]
-- [What we're still uncertain about]
-- [Claims that need a follow-up search before being used]
+[What was searched for but not found]
+[Claims that still need a follow-up search]
 ```
 
-**Reflect on the gaps.** For each gap: is it worth a follow-up search, or is it genuinely unavailable? Run targeted follow-up searches for any gap that would significantly affect harness quality. Add findings to `harness-research.md`.
-
-Do not proceed to Phase 3 until `harness-research.md` is written and gaps are either resolved or explicitly noted as unresolvable.
+Reflect on gaps. Run follow-up searches for anything that would materially affect patch quality. Do not proceed to Phase 6 until `harness-research.md` is written and gaps are resolved or marked unresolvable.
 
 ---
 
-## Phase 3: Blueprint
+## Phase 6: Surgical Patch
 
-Read `harness-research.md`. Based only on what's in it, design the harness structure.
+Open `harness-research.md` first. Build only what's in the gap table, in this order:
 
-Show the blueprint to the user:
-```
-Harness Blueprint: <task summary>
-Source: harness-research.md (<N findings from research)
-─────────────────────────────────────
-CLAUDE.md          — <what it governs; sourced from: workflow phases found in Agent A>
-.claude/
-  settings.json    — <permissions + approved MCP servers>
-  skills/
-    <name>/        — "<description ≤250 chars>" [sourced from: <research finding>]
-    <name>/        — "<description ≤250 chars>" [sourced from: <research finding>]
-  rules/
-    <topic>.md     — <invariant it enforces> [sourced from: <anti-pattern / quality standard found>]
-  agents/          — <only if research found iterative loops in this domain>
-.mcp.json          — <verified servers from research, max 4>
-─────────────────────────────────────
-Gaps not covered by research: <list>
-```
+1. **CLAUDE.md** — if ❌: create from domain findings; if ⚠️: add missing pieces via `@imports`, never overwrite existing content
+2. **.claude/settings.json** — merge MCP servers + permissions into existing; read before touching
+3. **.mcp.json** — add only missing servers; install commands verbatim from Agent B
+4. **Loop skill** — if ❌ and needed per gap table; use loop skill template below; reference verify skill; use exact gate commands from ci-gates rule
+5. **Verify skill** — if ❌ and needed; include exact gate commands from research
+6. **Primary skill** — workflow steps from Agent A
+7. **Supporting skills** — sub-workflows from research
+8. **Rules** — one file per anti-pattern or quality standard; invariant format
+9. **Agents** — only if research found iterative verify-fix cycles standard in this domain
+10. **Hooks** — if CI gate gap + research confirms immediate feedback is standard; exact build command from rules
 
-**Let the Derived harness shape section in `harness-research.md` dictate the blueprint** — not task name pattern matching. If structural analysis says "loop skill needed: yes", it goes in. If it says "no", it doesn't. The blueprint is the direct translation of that section into a file list.
-
-**Skill descriptions are the most important thing you'll write.**  
-Each description must be ≤250 chars, front-load the key use case, include natural-language keywords. Well-crafted descriptions improve auto-invocation accuracy from ~20% to ~90%.
-
-Get implicit confirmation before building (proceed unless the user objects).
-
----
-
-## Phase 4: Build Loop
-
-For each component, **open `harness-research.md` first**, find the relevant section, and build from what's there. If a section is missing from the research, do a targeted search before writing — don't invent.
-
-Build in this order:
-
-1. **CLAUDE.md** — phases from Agent A's workflow findings; rules from Agent A's anti-patterns
-2. **.claude/settings.json** — permissions for the tools research showed are needed; MCP servers from Agent B's verified list. **Check existing `.claude/` first** — if settings.local.json or other configs exist, read them and merge, don't create conflicts.
-3. **.mcp.json** — exact install commands from Agent B (copy-paste from research, don't reconstruct from memory)
-4. **Loop skill** — if "Loop skill needed: YES" in Derived harness shape, build this first before other skills; it orchestrates them. Use the loop skill template from Writing Standards below. The loop skill must reference the verify skill and use the exact build commands from ci-gates rule.
-5. **Primary skill** — workflow steps from Agent A's canonical workflow; failure handling from Agent A's failure modes
-6. **Supporting skills** — sub-workflows identified in research
-7. **Rules** — one rule per anti-pattern or quality standard found in research. **When a rule defines a command sequence (e.g. CI gates), the loop skill must use that same sequence verbatim — not reconstruct it independently.**
-8. **Agents** — only if Agent A found that this domain has standard verify-fix cycles (e.g., compilers, test suites, deployment pipelines)
-9. **Hooks** — if "Build/compile hook needed: YES" in Derived harness shape, this is **mandatory, not optional**. Create the PostToolUse hook in `.claude/settings.json`. Use the exact build command from the rules (not a reconstruction).
+**For ⚠️ partial: read the existing file first, then add only what's missing. Never rewrite.**
 
 ### Reflection check (after each component)
 
-Ask:
-- Does what I just wrote reflect what `harness-research.md` actually says?
-- Did I invent any workflow step, tool name, or command that wasn't in the research?
-- Is there a finding in the research I haven't yet encoded anywhere?
+- Does what I wrote reflect what `harness-research.md` actually says?
+- Did I invent any step, command, or tool name not in research?
+- Is there a research finding not yet encoded anywhere?
 
-If you invented something: replace it with a search result or remove it.  
-If there's an unencoded finding: create the component that encodes it.
+If invented: replace with a search result or remove it.
+If unencoded finding: create the component that encodes it.
 
-### Loop condition
+### Patch loop condition
 
-After reflection, ask:
-- Is there a critical workflow in the research with no skill?
-- Is there a verified MCP server in the research not yet in .mcp.json?
-- Is there an anti-pattern or quality standard in the research not yet in rules?
-- Is there a known failure mode nothing guards against?
+- Is there a ❌/⚠️ gap in the table with no patch?
+- Is there a verified MCP server in research not in `.mcp.json`?
+- Is there an anti-pattern in research not in rules?
 
-If yes → create the missing component, then check again.  
-If no → harness is complete.
+If yes → create missing component, check again.
+If no → done.
 
-Hard stop at 12 components. If still incomplete, report remaining gaps.
+Hard stop at 10 patches.
 
 ---
 
 ## Writing Standards
 
 ### CLAUDE.md
-- Purpose in one sentence (from Agent A's domain description)
-- Phases with brief descriptions (from Agent A's canonical workflow)
-- Critical MUST/MUST NOT rules (from Agent A's anti-patterns)
-- Under 200 lines — use `@path/to/file` imports to reference rules and skills without bloating it
+- Purpose in one sentence
+- Workflow phases with brief descriptions
+- Critical MUST/MUST NOT rules (from anti-patterns)
+- Under 200 lines — use `@path/to/file` imports to keep it lean
 
 ### Skills (`.claude/skills/<name>/SKILL.md`)
 ```yaml
@@ -238,22 +252,22 @@ name: skill-name
 description: ≤250 chars. Front-load use case. Include natural-language keywords. Specific > generic.
 disable-model-invocation: true  # side-effect skills: deploy, commit, migrate
 user-invocable: false           # background knowledge, always-on patterns
-allowed-tools: "Read Grep Glob Bash(git:*)"  # restrict for safety + cost
+allowed-tools: "Read Grep Glob Bash(git:*)"
 model: opus                     # haiku=fast exploration, opus=critical decisions
-context: fork                   # isolated subagent for heavy research/analysis skills
+context: fork                   # isolated subagent for heavy research/analysis
 paths: "src/**/*.ts"            # auto-activate only on matching files
 ---
 ```
-Use only fields you need. Content: numbered phases from research, failure handling from research, shell injection syntax for live context (e.g. current git branch, package.json contents).
+Use only fields you need. Content: numbered phases from research, failure handling from research, shell injection for live context (e.g. `` !`git branch --show-current` ``).
 
-### Loop skill pattern (mandatory for porting / migration / iterative build)
+Keep SKILL.md ≤10KB. Detailed reference material (schemas, API docs, checklists) goes in `references/` inside the skill directory — loaded on demand, not at startup.
 
-The loop skill orchestrates the full cycle for one unit of work. Template:
+### Loop skill pattern
 
 ```markdown
 ---
 name: <verb>-loop
-description: Run full <verb> cycle for one <unit>: analyze → implement → build → test → verify. Repeat until green. Use when porting/migrating a single component end-to-end.
+description: Run full <verb> cycle for one <unit>: analyze → implement → build → test → verify. Repeat until green. Use when <condition>.
 disable-model-invocation: true
 model: opus
 ---
@@ -262,6 +276,7 @@ Run the full cycle for: $ARGUMENTS
 
 ## Pre-flight
 - Read migration-status.md — confirm $ARGUMENTS is not already complete
+- Read project-wiki.md if it exists — check Reuse Map for existing implementations before planning
 - Read the source component to understand its contract
 
 ## Cycle (repeat until all gates pass, max 5 iterations)
@@ -270,11 +285,11 @@ Run the full cycle for: $ARGUMENTS
 Follow `.claude/skills/<implement-skill>/SKILL.md` for $ARGUMENTS
 
 ### Step 2 — Build gate
-<build command> 2>&1
+<build command from ci-gates rule> 2>&1
 If fails: fix errors, go back to Step 1. Count this as one iteration.
 
-### Step 3 — Test gate  
-<test command> 2>&1
+### Step 3 — Test gate
+<test command from ci-gates rule> 2>&1
 If fails: fix, go back to Step 2.
 
 ### Step 4 — Verify
@@ -284,49 +299,51 @@ If READY: continue.
 
 ## Done
 Update migration-status.md: mark $ARGUMENTS complete.
-Report to user: what was ported, iteration count, any caveats.
+Report: what was done, iteration count, any caveats.
 
 ## If max iterations reached
-Stop. Report to user: what failed, what was tried, what needs manual attention.
+Stop. Report: what failed, what was tried, what needs manual attention.
 ```
 
-Track progress in `migration-status.md` at project root:
+Track progress in `migration-status.md`:
 ```markdown
-# Migration Status
-| Component | Status | Notes |
-|-----------|--------|-------|
-| ComponentA | ✅ done | |
-| ComponentB | 🔄 in progress | |
-| ComponentC | ⬜ todo | depends on B |
+# Status
+| Unit | Status | Notes |
+|------|--------|-------|
+| A    | ✅ done | |
+| B    | 🔄 in progress | |
+| C    | ⬜ todo | depends on B |
 ```
 
 ### Rules (`.claude/rules/<topic>.md`)
-One anti-pattern or quality standard per file. Write as invariants: "Always X", "Never Y, because [reason from research]".
+One anti-pattern or quality standard per file. Invariant format: "Always X", "Never Y, because [reason from research]".
 
 ### settings.json + .mcp.json
-Minimal permissions. MCP install commands copy-pasted from research, not reconstructed from memory.
+Minimal permissions. Install commands copy-pasted from research, not reconstructed from memory.
 
 ### Hooks
-Add only if research showed immediate feedback is standard in this domain.
 `asyncRewake: true` for background checks; exit 2 to block; `if:` for fine-grained filtering.
+Add only if research confirmed that immediate feedback is standard in this domain.
 
 ---
 
 ## Completion Report
 
 ```
-Harness complete.
+Harness patched for: <task summary>
+Research: harness-research.md (<N> structural findings, <N> domain findings, <N> verified MCP servers, <N> harness patterns)
 
-Research: harness-research.md (<N> domain findings, <N> verified MCP servers, <N> harness patterns)
+Kept intact:  <existing components confirmed sufficient by research>
 
-Files created:
-  CLAUDE.md
-  .claude/settings.json
-  .mcp.json              — <servers>
-  .claude/skills/        — <skills with descriptions>
-  .claude/rules/         — <rule topics>
-  .claude/agents/        — <if any>
+Effective immediately:
+  <rules, CLAUDE.md additions, skill content updates>
 
-Research gaps not covered: <list any unresolved gaps>
+Requires restart:
+  <MCP servers added to .mcp.json>
+  <new skills — auto-invocation index rebuilds on restart>
+
+Gaps not covered by research: <list if any>
 Primary entry point: /<main-skill> <what to pass it>
 ```
+
+If anything is listed under "Requires restart": tell the user to restart Claude Code before starting the task.
